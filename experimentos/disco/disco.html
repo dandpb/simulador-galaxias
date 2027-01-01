@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Disco orbital · Laboratório de galáxias</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080e1b;color:#eeeee8;font:16px system-ui}
+main{max-width:1340px;margin:auto;padding:3vh 4vw}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header,footer{font:12px monospace;color:#a7bdcd;letter-spacing:.08em;padding:16px 0}
+header{border-bottom:1px solid #203344}section{display:grid;grid-template-columns:minmax(0,1fr) 340px;align-items:center;gap:3vw}
+canvas{width:100%;height:min(78vh,64vw);display:block}aside{padding:27px 0}
+h1{font:normal clamp(40px,4vw,62px)/1.1 Georgia;margin:14px 0}p{color:#b0c3cf;line-height:1.55;font-size:15px}
+small{font:12px monospace;letter-spacing:.13em;color:#ffca8b}
+label{display:block;font-size:13px;color:#b0c3cf;margin:16px 0 6px}
+button,input,select{font:inherit;padding:11px 13px;background:#101e31;color:inherit;border:1px solid #33475a;border-radius:8px;width:100%;min-width:0}
+button,select{cursor:pointer}button:hover{border-color:#ffd899}#toggle{background:#ffca8b;color:#0b1524;border-color:transparent;font-weight:650}
+.row>div{flex:1;min-width:0}.buttons{margin-top:19px}dl{border-top:1px solid #293747;margin-top:26px;padding-top:12px;font-size:14px;color:#a7bdcd}
+dl .row{padding:6px 0}dd{font:15px monospace;color:#fff;margin:0}footer{border-top:1px solid #203344;letter-spacing:0}
+@media(max-width:760px){section{display:block}canvas{height:45vh}aside{padding-top:0}header,footer{font-size:10px}}
+</style>
+<main><header><span>GALÁXIAS &nbsp; / &nbsp; EXPERIMENTO 01</span><span>BLOOD · WASM</span></header>
+<section><canvas aria-label="Vista superior de órbitas em um halo fixo"></canvas>
+<aside><small>DINÂMICA ESTELAR</small><h1>Disco orbital</h1>
+<p>Observe como as partículas circulam em um halo fixo. A mesma semente recria as posições e velocidades iniciais.</p>
+<div class="row"><div><label for="seed">Semente</label><input type="number" id="seed" min="0" max="4294967295" value="65001" required></div>
+<div><label for="count">Partículas</label><select id="count"><option value="10000">10.000</option><option value="30000" selected>30.000</option><option value="100000">100.000</option></select></div></div>
+<div class="row buttons"><button id="toggle">Pausar</button><button id="reset">Reiniciar</button></div>
+<dl><div class="row"><dt>Tempo simulado</dt><dd id="time">0</dd></div>
+<div class="row"><dt>Erro relativo de energia</dt><dd id="error"></dd></div>
+<div class="row"><dt>Erro de momento angular</dt><dd id="spin"></dd></div>
+<div class="row"><dt>Tempo do passo</dt><dd id="cost"></dd></div></dl>
+<p>Os erros comparam a rodada com o estado inicial. Experimente pausar e reiniciar a mesma semente.</p></aside></section>
+<footer><span>Unidades normalizadas · Δt = 0,005</span><span>Sem gravidade mútua</span></footer></main>
+<script>
+function disk(binary, count, seed) {
+  if (!Number.isSafeInteger(count) || count < 1 || count > 1000000) throw Error('Quantidade inválida')
+  const e = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
+  e.__wasm_call_ctors()
+  const length = count * 4
+  const ptr = e.blood_alloc(length * 8, 16) >>> 0
+  if (!ptr) throw Error('Memória insuficiente')
+  const state = new Float64Array(e.memory.buffer, ptr, length)
+  e.sample_batch(seed, ptr, length)
+  for (let i = 0; i < length; i += 4) {
+    const r = 0.10 + 2.4 * Math.sqrt(state[i] * state[i+1])
+    const phase = state[i+2] * 2 * Math.PI
+    const v = r / Math.sqrt(r*r + 0.04) * (0.88 + 0.24 * state[i+3])
+    const x = Math.cos(phase), y = Math.sin(phase)
+    state[i] = x*r
+    state[i+1] = y*r
+    state[i+2] = -y*v
+    state[i+3] = x*v
+  }
+  return { state, step(dt) {
+    if (!e.advance(ptr, length, dt)) throw RangeError('Passo inválido')
+  }}
+}
+
+function stepJS(s, dt) {
+  for (let i=0; i<s.length; i+=4) {
+    const x=s[i], y=s[i+1]
+    const a=dt*0.5/(x*x+y*y+0.04)
+    const u=s[i+2]-a*x, v=s[i+3]-a*y
+    const nx=x+dt*u, ny=y+dt*v
+    const b=dt*0.5/(nx*nx+ny*ny+0.04)
+    s[i]=nx
+    s[i+1]=ny
+    s[i+2]=u-b*nx
+    s[i+3]=v-b*ny
+  }
+}
+
+function invariants(s) {
+  let energy=0, momentum=0
+  for (let i=0; i<s.length; i+=4) {
+    const x=s[i], y=s[i+1], u=s[i+2], v=s[i+3]
+    energy += (u*u+v*v+Math.log(x*x+y*y+0.04))*0.5
+    momentum += x*v-y*u
+  }
+  return [energy, momentum]
+}
+
+const $=s=>document.getElementById(s)
+const bytes=Uint8Array.from(atob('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'),c=>c.charCodeAt(0))
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d')
+let sim,base,steps,elapsed,running=!matchMedia('(prefers-reduced-motion: reduce)').matches
+function paint(){
+  const w=canvas.width,h=canvas.height,scale=Math.min(w,h)/5.7
+  const color=ctx.createRadialGradient(w/2,h/2,0,w/2,h/2,2.65*scale)
+  color.addColorStop(0,'#513739');color.addColorStop(.18,'#252039');color.addColorStop(.62,'#0d1b35');color.addColorStop(1,'#080e1b')
+  ctx.fillStyle=color;ctx.fillRect(0,0,w,h)
+  const s=sim.state
+  ctx.globalCompositeOperation='lighter'
+  for(let band=0;band<3;band++){
+    ctx.fillStyle=['#90cfff99','#ffb788aa','#fff5dbaf'][band]
+    for(let i=band*4;i<s.length;i+=12){
+      const x=s[i],y=s[i+1]
+      const width=(i%28===0?2.7:1.35)*w/1000
+      ctx.fillRect(w/2+scale*x,h/2+scale*y,width,width)
+    }
+  }
+  ctx.globalCompositeOperation='source-over'
+  const now=invariants(s)
+  $('time').textContent=(steps*.005).toFixed(3)
+  $('error').textContent=Math.abs(now[0]/base[0]-1).toExponential(2)
+  $('spin').textContent=Math.abs(now[1]/base[1]-1).toExponential(2)
+  $('cost').textContent=steps?(elapsed/steps).toFixed(3)+' ms':'—'
+}
+function reset(){
+  if(!$('seed').reportValidity())return
+  sim=disk(bytes,Number($('count').value),Number($('seed').value))
+  steps=elapsed=0;base=invariants(sim.state)
+  paint()
+}
+function resize(){
+  const ratio=Math.min(2,devicePixelRatio)
+  canvas.width=canvas.clientWidth*ratio;canvas.height=canvas.clientHeight*ratio
+  if(sim)paint()
+}
+function label(){$('toggle').textContent=running?'Pausar':'Continuar'}
+$('toggle').onclick=()=>{running=!running;label()}
+$('reset').onclick=reset
+$('count').onchange=reset
+$('seed').onchange=reset
+window.addEventListener('resize',resize)
+resize();reset();label()
+function frame(){
+  if(running){
+    const now=performance.now()
+    for(let i=0;i<4;i++)sim.step(.005)
+    elapsed+=performance.now()-now;steps+=4;paint()
+  }
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+</script></html>

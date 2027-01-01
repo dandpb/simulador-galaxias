@@ -1,0 +1,24 @@
+namespace galaxy_lab
+
+// Test particles, unit asymptotic circular speed, core radius 0.2.
+// Phi = log(x*x + y*y + 0.04)/2. One symmetric kick-drift-kick step.
+@export("advance")
+pub fn advance(mut data: [f64], dt: f64) -> u32 {
+    if data.len() % 4 != 0 || !(dt >= -0.05 && dt <= 0.05) { return 0 }
+    for i in 0..(data.len() / 4) {
+        let k = 4 * i
+        let x = data[k]
+        let y = data[k+1]
+        let kick = 0.5 * dt / (x*x + y*y + 0.04)
+        let u = data[k+2] - kick*x
+        let v = data[k+3] - kick*y
+        let a = x + dt*u
+        let b = y + dt*v
+        let next = 0.5 * dt / (a*a + b*b + 0.04)
+        data[k] = a
+        data[k+1] = b
+        data[k+2] = u - next*a
+        data[k+3] = v - next*b
+    }
+    1
+}

@@ -1,0 +1,16 @@
+
+# Configuração privada e saídas locais
+.env
+.env.*
+*.env
+*.key
+*.pem
+*.p12
+*.pfx
+*.log
+*.sqlite*
+*.db
+.npmrc
+__pycache__/
+.workspace/
+workspace/
